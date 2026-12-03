@@ -81,12 +81,14 @@ jobs:
           LC_ALL: C
           USE_CCACHE: '1'
         run: |
+          df -h / "$GITHUB_WORKSPACE"
+          free -h
           ccache --max-size 3G
           ccache --zero-stats
           trap 'ccache --show-stats' EXIT
           source build/envsetup.sh
           lunch twrp_dodge-ap2a-eng
-          mka adbd recoveryimage
+          mka -j2 adbd recoveryimage
           test -s out/target/product/dodge/recovery.img
 
       - name: Upload recovery image
