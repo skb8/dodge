@@ -1,0 +1,81 @@
+name: Build OrangeFox recovery
+
+on:
+  push:
+    branches: [fox_14.1]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orangefox-recovery-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Make room for Android sources
+        uses: easimon/maximize-build-space@fc881a613ad2a34aca9c9624518214ebc21dfc0c # v10
+        with:
+          root-reserve-mb: '4096'
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-docker-images: 'true'
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential flex g++-multilib gawk gcc-multilib git git-lfs \
+            gperf lib32ncurses-dev lib32z1-dev libelf-dev liblz4-tool libncurses5 \
+            libssl-dev libxml2-utils lzop patchelf pngcrush python-is-python3 \
+            rsync schedtool squashfs-tools unzip xsltproc zip zlib1g-dev
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl --fail --silent --show-error --location \
+            https://storage.googleapis.com/git-repo-downloads/repo \
+            --output "$RUNNER_TEMP/bin/repo"
+          chmod +x "$RUNNER_TEMP/bin/repo"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Sync OrangeFox 14.1 sources
+        run: |
+          df -h "$GITHUB_WORKSPACE"
+          git clone --depth=1 https://gitlab.com/OrangeFox/sync.git "$RUNNER_TEMP/orangefox-sync"
+          cd "$RUNNER_TEMP/orangefox-sync"
+          ./orangefox_sync.sh --branch 14.1 --path "$GITHUB_WORKSPACE/fox"
+
+      - name: Check out the Dodge device tree
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: fox/device/oneplus/dodge
+          persist-credentials: false
+
+      - name: Build recovery.img
+        working-directory: fox
+        env:
+          ALLOW_MISSING_DEPENDENCIES: 'true'
+          FOX_BUILD_DEVICE: dodge
+          LC_ALL: C
+        run: |
+          source build/envsetup.sh
+          lunch twrp_dodge-ap2a-eng
+          mka adbd recoveryimage
+          test -s out/target/product/dodge/recovery.img
+
+      - name: Upload recovery image
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: orangefox-dodge-${{ github.sha }}
+          path: fox/out/target/product/dodge/recovery.img
+          if-no-files-found: error
