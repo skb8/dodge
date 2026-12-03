@@ -16,6 +16,8 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 360
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
     defaults:
       run:
         shell: bash
@@ -35,7 +37,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential flex g++-multilib gawk gcc-multilib git git-lfs \
+            bc bison build-essential ccache flex g++-multilib gawk gcc-multilib git git-lfs \
             gperf lib32ncurses-dev lib32z1-dev libelf-dev liblz4-tool libncurses5 \
             libssl-dev libxml2-utils lzop patchelf pngcrush python-is-python3 \
             rsync schedtool squashfs-tools unzip xsltproc zip zlib1g-dev
@@ -61,13 +63,25 @@ jobs:
           path: fox/device/oneplus/dodge
           persist-credentials: false
 
+      - name: Cache compiled C and C++ objects
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-dodge-fox14.1-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-dodge-fox14.1-${{ runner.arch }}-
+
       - name: Build recovery.img
         working-directory: fox
         env:
           ALLOW_MISSING_DEPENDENCIES: 'true'
+          CCACHE_EXEC: /usr/bin/ccache
           FOX_BUILD_DEVICE: dodge
           LC_ALL: C
+          USE_CCACHE: '1'
         run: |
+          ccache --max-size 3G
+          ccache --zero-stats
+          trap 'ccache --show-stats' EXIT
           source build/envsetup.sh
           lunch twrp_dodge-ap2a-eng
           mka adbd recoveryimage
